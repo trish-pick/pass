@@ -4,7 +4,7 @@
  * specific to one practice belongs in that practice's dictionary instead.
  */
 export const constructionTerms = `
-airtightness architrave architraves balustrade balustrades batten battens batts bullnose
+airtightness architrave rainhead rainheads freeboard sewerline architraves balustrade balustrades batten battens batts bullnose
 cavity colorbond cornice cornices countersunk crossover dado downlight downlights downpipe downpipes
 eave eaves ensuite ensuites fibreglass fibre fixings flashings flyscreen flyscreens footings formwork
 galvanised galvanized glazier glazing gyprock hardiflex hebel hob hobs infill joinery joist joists

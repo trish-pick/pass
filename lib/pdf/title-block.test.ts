@@ -43,6 +43,16 @@ describe("readTitleBlock", () => {
     expect(v.drawn_by).toBeUndefined();
   });
 
+  it("carries a value onto the next line when it ends in an ampersand", () => {
+    const v = values([line("DRAWN BY:", 1091, 692), line("CT 1 &", 1091, 702), line("CT 2", 1091, 710)]);
+    expect(v.drawn_by).toBe("CT 1 & CT 2");
+  });
+
+  it("keeps a one-line value to one line otherwise", () => {
+    const v2 = values([line("DRAWN BY:", 1091, 692), line("abc", 1091, 702), line("def", 1091, 710)]);
+    expect(v2.drawn_by).toBe("abc");
+  });
+
   it("does not treat a longer label as an inline value", () => {
     const v = values([line("PROJECT DETAILS:", 900, 100)]);
     expect(v.project).toBeUndefined();

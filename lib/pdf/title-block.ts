@@ -9,6 +9,8 @@ const BELOW_GAP = 14;
 const RIGHT_GAP = 160;
 const COLUMN_SLACK = 6;
 const NEXT_LINE_GAP = 6;
+/** A value line that clearly continues on the next line ("154317/4 &" / "154317/3"). */
+const CONTINUES = /(?:[&+,]|\band)\s*$/i;
 
 /**
  * Reads title block values by finding each field's printed label and taking
@@ -100,7 +102,8 @@ function findInDirection(
   const taken = [first];
   const maxLines = field.maxLines ?? 1;
   for (const next of column.slice(1)) {
-    if (taken.length >= maxLines) break;
+    // A line ending in "&", "+", "," or "and" carries on, whatever maxLines says.
+    if (taken.length >= maxLines && !CONTINUES.test(taken.at(-1)!.text)) break;
     const prev = taken.at(-1)!;
     if (next.bbox.y > prev.bbox.y + prev.bbox.height + NEXT_LINE_GAP) break;
     taken.push(next);
