@@ -5,12 +5,14 @@
  *   npm run audit -- <set.pdf> --stage "Building Documentation" --revision Rev03 \
  *     [--job FS25008] [--address "7-9 Leads Ave"] [--name "Hill Gunton"] [--out out/] \
  *     [--consultant engineering.pdf --consultant energy.pdf ...] \
+ *     [--previous rev02.pdf --previous-revision Rev02] \
  *     [--seed supabase/seed-data/forme-studio.json]
  */
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { compareAudits, type AuditComparison } from "@/lib/audit/compare";
 import { fromSeed, type PracticeSeed } from "@/lib/audit/local";
 import { identifyFirm, readConsultantDocument } from "@/lib/consultants/extract";
 import type { ConsultantDocument } from "@/lib/consultants/types";
@@ -34,6 +36,8 @@ const { values, positionals } = parseArgs({
     out: { type: "string", default: "out" },
     seed: { type: "string", default: "supabase/seed-data/forme-studio.json" },
     consultant: { type: "string", multiple: true, default: [] },
+    previous: { type: "string" },
+    "previous-revision": { type: "string" },
   },
 });
 
@@ -46,12 +50,15 @@ if (!file) {
 const seed = JSON.parse(fs.readFileSync(values.seed!, "utf8")) as PracticeSeed;
 const { stage, checklist, items, standardNotes } = fromSeed(seed, values.stage!);
 
-const pages = extractPages(fs.readFileSync(file), (done, total) => {
-  process.stdout.write(`\r${copy.audit.progress(done, total)}   `);
-});
-process.stdout.write("\n");
+function readSet(pdf: string) {
+  const pages = extractPages(fs.readFileSync(pdf), (done, total) => {
+    process.stdout.write(`\r${copy.audit.progress(done, total)}   `);
+  });
+  process.stdout.write("\n");
+  return parseSet(pages, seed.profile).sheets;
+}
 
-const { sheets } = parseSet(pages, seed.profile);
+const sheets = readSet(file);
 
 // Consultant documents to compare against, each read with its firm's profile.
 const consultantDocs: ConsultantDocument[] = [];
@@ -85,6 +92,16 @@ const started = Date.now();
 const { findings, errors } = await runChecklist(ctx, items, getCheck);
 for (const e of errors) console.error(`Check ${e.checkType} could not run: ${e.error}`);
 
+// Compare with the previous revision's audit: same checklist, same consultant reports.
+let comparison: AuditComparison | undefined;
+if (values.previous) {
+  const previousRevision = values["previous-revision"] || path.basename(values.previous, ".pdf");
+  console.log(`Auditing previous revision ${previousRevision} for comparison`);
+  const prevSheets = readSet(values.previous);
+  const prev = await runChecklist({ ...ctx, sheets: prevSheets, drawingSet: { ...ctx.drawingSet, revision: previousRevision } }, items, getCheck);
+  comparison = compareAudits({ findings: prev.findings, sheets: prevSheets }, { findings, sheets }, previousRevision);
+}
+
 // Reviewer items (judgement calls, and visual checks until Phase 2) for the sheet types in this set.
 const reviewerItems = items
   .filter((i) => getCheck(i.checkType)?.mode === "reviewer")
@@ -115,6 +132,7 @@ const list = buildCorrectionList({
   findings,
   itemLabels: new Map(items.map((i) => [i.id, i.label])),
   reviewerItems,
+  comparison,
 });
 
 fs.mkdirSync(values.out!, { recursive: true });
@@ -129,7 +147,12 @@ fs.writeFileSync(markedUpPath, markedUp);
 console.log(`${sheets.length} sheets, ${findings.length} items in ${Date.now() - started} ms`);
 for (const group of list.groups) {
   console.log(`\n${group.heading}`);
-  for (const row of group.rows) console.log(`  [${row.severity}] ${row.message}  (${row.location})`);
+  for (const row of group.rows) console.log(`  [${row.severity}]${row.change === "new" ? " NEW" : ""} ${row.message}  (${row.location})`);
+}
+if (list.comparison) {
+  const c = list.comparison;
+  console.log(`\nSince ${c.previousRevision}: ${c.fixed} fixed, ${c.outstanding} still outstanding, ${c.new} new`);
+  for (const r of c.resolved) console.log(`  FIXED ${r.sheetNumber}${r.sheetTitle ? ` (${r.sheetTitle})` : ""}: ${r.message}${r.sheetRemoved ? " (no longer in the set)" : ""}`);
 }
 console.log(`\n${reviewerItems.length} reviewer checks listed for ticking off by eye.`);
 console.log(`\nWrote ${base}.csv, ${base}.pdf and ${markedUpPath}`);

@@ -93,6 +93,12 @@ export async function correctionListPdf(list: CorrectionList): Promise<Uint8Arra
     }
     y -= 20;
   }
+  if (list.comparison) {
+    const c = list.comparison;
+    y -= 6;
+    text(cover, `Since ${c.previousRevision}: ${c.fixed} fixed, ${c.outstanding} still outstanding, ${c.new} new`, MARGIN, y, 11);
+    y -= 20;
+  }
   if (list.reviewerTotal > 0) {
     y -= 6;
     text(cover, `Plus ${list.reviewerTotal} reviewer check${list.reviewerTotal === 1 ? "" : "s"} to tick off by eye`, MARGIN, y, 11, regular, MUTED);
@@ -136,10 +142,36 @@ export async function correctionListPdf(list: CorrectionList): Promise<Uint8Arra
       text(page, `#${row.no}`, MARGIN + 10, y, 9, bold);
       text(page, SEVERITY_LABEL[row.severity], MARGIN + 32, y, 9, bold, SEVERITY_COLOUR[row.severity]);
       text(page, "[  ]", MARGIN + width - 16, y, 9, regular, MUTED);
+      if (row.change === "new") text(page, "NEW", MARGIN + 32, y - 11, 7, bold, SEVERITY_COLOUR.major);
       message.forEach((line, i) => text(page, line, MARGIN + 90, y - i * 13, 10));
       y -= message.length * 13;
       text(page, detail.replace("·", "-"), MARGIN + 90, y, 8, regular, MUTED);
       y -= 18;
+    }
+  }
+
+  // Fixed since the previous revision
+  if (list.comparison && list.comparison.resolved.length > 0) {
+    ensure(60);
+    y -= 14;
+    text(page, `Fixed since ${list.comparison.previousRevision}`, MARGIN, y, 12, bold);
+    y -= 8;
+    page.drawLine({ start: { x: MARGIN, y }, end: { x: MARGIN + width, y }, thickness: 0.8, color: RULE });
+    y -= 14;
+    for (const line of wrap("These were on the last audit and PASS no longer finds them. Worth a glance to confirm each was fixed, not just moved. Items marked \"no longer in the set\" went because the sheet itself was removed.", regular, 9, width)) {
+      text(page, line, MARGIN, y, 9, regular, MUTED);
+      y -= 12;
+    }
+    y -= 4;
+    for (const r of list.comparison.resolved) {
+      const lines = wrap(`${r.message}${r.sheetRemoved ? " (no longer in the set)" : ""}`, regular, 9.5, width - 90);
+      const detail = r.sheetTitle ? wrap(r.sheetTitle, regular, 8, width - 90) : [];
+      ensure(lines.length * 12 + detail.length * 10 + 10);
+      text(page, r.sheetNumber, MARGIN, y, 9, bold, MUTED);
+      lines.forEach((l, i) => text(page, l, MARGIN + 90, y - i * 12, 9.5, regular, MUTED));
+      y -= lines.length * 12;
+      detail.forEach((l, i) => text(page, l, MARGIN + 90, y - i * 10, 8, regular, MUTED));
+      y -= detail.length * 10 + 8;
     }
   }
 

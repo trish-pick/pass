@@ -1,3 +1,4 @@
+import type { AuditComparison, Change, ResolvedItem } from "@/lib/audit/compare";
 import type { EngineFinding } from "@/lib/checks/engine";
 import type { BBox, ParsedSheet, Severity } from "@/lib/checks/types";
 
@@ -13,6 +14,8 @@ export type CorrectionRow = {
   location: string;
   checklistItem: string;
   source: "rule" | "ai";
+  /** Compared with the previous revision's audit, when there is one. */
+  change?: Change;
 };
 
 export type CorrectionGroup = { heading: string; rows: CorrectionRow[] };
@@ -40,6 +43,8 @@ export type CorrectionList = {
   groups: CorrectionGroup[];
   reviewerGroups: ReviewerGroup[];
   reviewerTotal: number;
+  /** Against the previous revision's audit, when one was compared. */
+  comparison?: { previousRevision: string; fixed: number; outstanding: number; new: number; resolved: ResolvedItem[] };
 };
 
 const SEVERITY_ORDER: Record<Severity, number> = { critical: 0, major: 1, minor: 2 };
@@ -55,6 +60,7 @@ export function buildCorrectionList(input: {
   findings: (EngineFinding & { status?: "open" | "resolved" | "dismissed" })[];
   itemLabels: Map<string, string>;
   reviewerItems?: ReviewerItem[];
+  comparison?: AuditComparison;
 }): CorrectionList {
   const open = input.findings
     .map((f, index) => ({ ...f, index }))
@@ -73,6 +79,7 @@ export function buildCorrectionList(input: {
       location: describeLocation(f.bbox, sheet),
       checklistItem: input.itemLabels.get(f.checklistItemId) ?? f.checkType,
       source: f.source,
+      change: input.comparison?.changes[f.index],
       y: f.bbox ? f.bbox.y : -1,
     };
   };
@@ -115,6 +122,15 @@ export function buildCorrectionList(input: {
     groups,
     reviewerGroups: groupReviewerItems(input.reviewerItems ?? []),
     reviewerTotal: input.reviewerItems?.length ?? 0,
+    comparison: input.comparison
+      ? {
+          previousRevision: input.comparison.previousRevision,
+          fixed: input.comparison.resolved.length,
+          outstanding: open.filter((f) => input.comparison!.changes[f.index] === "outstanding").length,
+          new: open.filter((f) => input.comparison!.changes[f.index] === "new").length,
+          resolved: input.comparison.resolved,
+        }
+      : undefined,
   };
 }
 
@@ -158,6 +174,7 @@ export function describeLocation(bbox: BBox | null, sheet: ParsedSheet | undefin
 
 export function correctionListCsv(list: CorrectionList): string {
   const header = ["No.", "Sheet", "Sheet title", "Severity", "Item", "Location", "Checklist item", "Source"];
+  if (list.comparison) header.push(`Since ${list.comparison.previousRevision}`);
   const rows = list.groups.flatMap((g) =>
     g.rows.map((r) => [
       String(r.no),
@@ -168,11 +185,13 @@ export function correctionListCsv(list: CorrectionList): string {
       r.location,
       r.checklistItem,
       r.source === "ai" ? "AI (please verify)" : "Rule",
+      ...(list.comparison ? [r.change === "new" ? "New" : "Still outstanding"] : []),
     ]),
   );
+  const fixed = (list.comparison?.resolved ?? []).map((r) => ["", r.sheetNumber, r.sheetTitle, r.severity, r.message, "", "", "", r.sheetRemoved ? "Gone (sheet removed)" : "Fixed"]);
   const reviewer = list.reviewerGroups.flatMap((g) =>
-    g.items.map((i) => ["", g.heading, "", "reviewer check", i.note ? `${i.label} (${i.note})` : i.label, "", "", i.aiLater ? "Reviewer (AI from Phase 2)" : "Reviewer"]),
+    g.items.map((i) => ["", g.heading, "", "reviewer check", i.note ? `${i.label} (${i.note})` : i.label, "", "", i.aiLater ? "Reviewer (AI from Phase 2)" : "Reviewer", ...(list.comparison ? [""] : [])]),
   );
   const escape = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  return [header, ...rows, ...reviewer].map((r) => r.map(escape).join(",")).join("\r\n") + "\r\n";
+  return [header, ...rows, ...fixed, ...reviewer].map((r) => r.map(escape).join(",")).join("\r\n") + "\r\n";
 }
