@@ -22,6 +22,8 @@ export const copy = {
     progress: (current: number, total: number) => `PASSing through sheet ${current} of ${total}`,
     noOutstandingItems: "No outstanding items found",
     aiFindingLabel: "Please verify",
+    reviewerIntro:
+      "PASS doesn't check these automatically. Tick each one off by eye before the set issues. Items marked AI are visual checks: run PASS with AI checks on and it will look at them for you. Where the AI couldn't tell, its note is shown in brackets.",
   },
 
   nav: {

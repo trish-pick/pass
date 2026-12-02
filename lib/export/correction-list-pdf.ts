@@ -182,7 +182,7 @@ export async function correctionListPdf(list: CorrectionList): Promise<Uint8Arra
     text(page, "Reviewer checks", MARGIN, y, 16, bold);
     y -= 18;
     for (const line of wrap(
-      "PASS doesn't check these automatically. Tick each one off by eye before the set issues. Items marked AI will be checked automatically once the Phase 2 AI checks are added.",
+      copy.audit.reviewerIntro,
       regular,
       9,
       width,

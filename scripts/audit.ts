@@ -5,13 +5,15 @@
  *   npm run audit -- <set.pdf> --stage "Building Documentation" --revision Rev03 \
  *     [--job FS25008] [--address "7-9 Leads Ave"] [--name "Hill Gunton"] [--out out/] \
  *     [--consultant engineering.pdf --consultant energy.pdf ...] \
- *     [--previous rev02.pdf --previous-revision Rev02] \
+ *     [--previous rev02.pdf --previous-revision Rev02] [--ai] \
  *     [--seed supabase/seed-data/forme-studio.json]
  */
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { runAiChecks } from "@/lib/ai/run-ai-checks";
+import { sheetReviewerFromEnv } from "@/lib/ai/review-sheet";
 import { compareAudits, type AuditComparison } from "@/lib/audit/compare";
 import { fromSeed, type PracticeSeed } from "@/lib/audit/local";
 import { identifyFirm, readConsultantDocument } from "@/lib/consultants/extract";
@@ -22,7 +24,7 @@ import { getCheck } from "@/lib/checks/index";
 import { buildCorrectionList, correctionListCsv, type ReviewerItem } from "@/lib/export/correction-list";
 import { correctionListPdf } from "@/lib/export/correction-list-pdf";
 import { markupPdf } from "@/lib/export/markup-pdf";
-import { extractPages } from "@/lib/pdf/extract";
+import { extractPages, renderPagePng } from "@/lib/pdf/extract";
 import { parseSet } from "@/lib/pdf/parse-set";
 
 const { values, positionals } = parseArgs({
@@ -38,6 +40,7 @@ const { values, positionals } = parseArgs({
     consultant: { type: "string", multiple: true, default: [] },
     previous: { type: "string" },
     "previous-revision": { type: "string" },
+    ai: { type: "boolean", default: false },
   },
 });
 
@@ -92,6 +95,37 @@ const started = Date.now();
 const { findings, errors } = await runChecklist(ctx, items, getCheck);
 for (const e of errors) console.error(`Check ${e.checkType} could not run: ${e.error}`);
 
+// AI visual checks: one request per sheet, for the items marked AI.
+const MAX_IMAGE_EDGE = 2576;
+const pdfBytes = new Uint8Array(fs.readFileSync(file));
+const aiUnsure = new Map<string, string[]>();
+const aiAsked = new Set<string>();
+if (values.ai) {
+  const review = sheetReviewerFromEnv();
+  if (!review) {
+    console.error("AI checks need ANTHROPIC_API_KEY in the environment; listing them for the reviewer instead.");
+  } else {
+    const ai = await runAiChecks({
+      sheets,
+      items,
+      lookup: getCheck,
+      review,
+      image: (s) => renderPagePng(pdfBytes, s.pageIndex, (MAX_IMAGE_EDGE * 72) / Math.max(s.width, s.height)),
+      onProgress: (done, total) => process.stdout.write(`\rAI review: sheet ${done} of ${total}   `),
+    });
+    process.stdout.write("\n");
+    findings.push(...ai.findings);
+    for (const e of ai.errors) console.error(e.error);
+    ai.asked.forEach((id) => aiAsked.add(id));
+    for (const u of ai.unsure) {
+      const sheet = sheets.find((s) => s.id === u.sheetId);
+      const list = aiUnsure.get(u.checklistItemId) ?? [];
+      list.push(`${sheet?.sheetNumber ?? "?"}: ${u.note}`);
+      aiUnsure.set(u.checklistItemId, list);
+    }
+  }
+}
+
 // Compare with the previous revision's audit: same checklist, same consultant reports.
 let comparison: AuditComparison | undefined;
 if (values.previous) {
@@ -103,10 +137,17 @@ if (values.previous) {
 }
 
 // Reviewer items (judgement calls, and visual checks until Phase 2) for the sheet types in this set.
+// AI items the AI answered drop off the list; the ones it couldn't tell stay, with its note.
 const reviewerItems = items
   .filter((i) => getCheck(i.checkType)?.mode === "reviewer")
   .filter((i) => !i.appliesTo?.length || sheets.some((s) => appliesTo(s.sheetType, i.appliesTo)))
-  .map((i): ReviewerItem => ({ label: i.label, appliesTo: i.appliesTo, aiLater: getCheck(i.checkType)?.source === "ai" }));
+  .filter((i) => !aiAsked.has(i.id) || aiUnsure.has(i.id))
+  .map((i): ReviewerItem => ({
+    label: i.label,
+    appliesTo: i.appliesTo,
+    aiLater: getCheck(i.checkType)?.source === "ai" && !aiAsked.has(i.id),
+    note: aiUnsure.get(i.id)?.join("; "),
+  }));
 
 // Permit conditions become reviewer items, under the permit's own heading.
 for (const doc of consultantDocs) {

@@ -61,7 +61,7 @@ describe("correction list", () => {
       ["Site plan", 2],
       ["Every sheet except the cover", 1],
     ]);
-    expect(correctionListCsv(list)).toContain(",Site plan,,reviewer check,North point shown,,,Reviewer (AI from Phase 2)");
+    expect(correctionListCsv(list)).toContain(",Site plan,,reviewer check,North point shown,,,Reviewer (AI visual check)");
   });
 
   it("describes locations in plain terms", () => {

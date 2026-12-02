@@ -14,8 +14,12 @@ export type ResolvedItem = {
 
 export type AuditComparison = {
   previousRevision: string;
-  /** For each current finding (same order): new since the previous audit, or still outstanding. */
-  changes: Change[];
+  /**
+   * For each current finding (same order): new since the previous audit, or
+   * still outstanding. Undefined for AI findings, which aren't compared (the
+   * previous audit may not have had them).
+   */
+  changes: (Change | undefined)[];
   resolved: ResolvedItem[];
 };
 
@@ -57,8 +61,9 @@ export function findingKey(
 
 /** Compares this audit with the previous revision's: what's new, still outstanding, and fixed. */
 export function compareAudits(previous: Run, current: Run, previousRevision: string): AuditComparison {
-  const changes: Change[] = current.findings.map(() => "new");
-  const unmatched = new Set(previous.findings.map((_, i) => i));
+  const changes: (Change | undefined)[] = current.findings.map((f) => (f.source === "ai" ? undefined : "new"));
+  const prevRule = previous.findings.map((f, i) => ({ f, i })).filter(({ f }) => f.source !== "ai");
+  const unmatched = new Set(prevRule.map(({ i }) => i));
 
   const currentNumbers = new Set(current.sheets.map((s) => s.sheetNumber).filter(Boolean));
   const previousNumbers = new Set(previous.sheets.map((s) => s.sheetNumber).filter(Boolean));
@@ -75,7 +80,7 @@ export function compareAudits(previous: Run, current: Run, previousRevision: str
       if (k) pool.set(k, [...(pool.get(k) ?? []), i]);
     }
     current.findings.forEach((f, i) => {
-      if (changes[i] === "outstanding") return;
+      if (changes[i] !== "new") return;
       if (by === "message") {
         const n = sheetOf(f, current.sheets)?.sheetNumber;
         if (!n || previousNumbers.has(n)) return;

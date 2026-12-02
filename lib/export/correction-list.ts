@@ -15,7 +15,7 @@ export type CorrectionRow = {
   checklistItem: string;
   source: "rule" | "ai";
   /** Compared with the previous revision's audit, when there is one. */
-  change?: Change;
+  change?: Change | undefined;
 };
 
 export type CorrectionGroup = { heading: string; rows: CorrectionRow[] };
@@ -185,12 +185,12 @@ export function correctionListCsv(list: CorrectionList): string {
       r.location,
       r.checklistItem,
       r.source === "ai" ? "AI (please verify)" : "Rule",
-      ...(list.comparison ? [r.change === "new" ? "New" : "Still outstanding"] : []),
+      ...(list.comparison ? [r.change === "new" ? "New" : r.change === "outstanding" ? "Still outstanding" : ""] : []),
     ]),
   );
   const fixed = (list.comparison?.resolved ?? []).map((r) => ["", r.sheetNumber, r.sheetTitle, r.severity, r.message, "", "", "", r.sheetRemoved ? "Gone (sheet removed)" : "Fixed"]);
   const reviewer = list.reviewerGroups.flatMap((g) =>
-    g.items.map((i) => ["", g.heading, "", "reviewer check", i.note ? `${i.label} (${i.note})` : i.label, "", "", i.aiLater ? "Reviewer (AI from Phase 2)" : "Reviewer", ...(list.comparison ? [""] : [])]),
+    g.items.map((i) => ["", g.heading, "", "reviewer check", i.note ? `${i.label} (${i.note})` : i.label, "", "", i.aiLater ? "Reviewer (AI visual check)" : "Reviewer", ...(list.comparison ? [""] : [])]),
   );
   const escape = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   return [header, ...rows, ...fixed, ...reviewer].map((r) => r.map(escape).join(",")).join("\r\n") + "\r\n";
